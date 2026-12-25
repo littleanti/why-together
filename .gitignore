@@ -1,0 +1,23 @@
+# 비밀값
+.env
+.env.*
+!.env.example
+.dev.vars*
+
+# 원본 제안서(예산 가정 포함) — 로컬에만 둔다 (docs/LOG.md D1)
+docs/WhyTogether.html
+
+node_modules/
+dist/
+coverage/
+.wrangler/
+*.tsbuildinfo
+*.log
+
+.omc/
+.playwright-mcp/
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
