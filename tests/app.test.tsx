@@ -131,7 +131,7 @@ describe('보호자 설정', () => {
     fireEvent.click(dialog().getByLabelText(/더 깊이/))
     expect(saved()).toBeNull()
     fireEvent.click(dialog().getByLabelText('이 브라우저에 설정 기억하기'))
-    expect(saved()).toBe('{"v":1,"pace":"deep","motion":"system","lang":"ko"}')
+    expect(saved()).toBe('{"v":1,"pace":"deep","motion":"system","lang":"ko","voice":"female"}')
     fireEvent.click(dialog().getByLabelText('이 브라우저에 설정 기억하기'))
     expect(saved()).toBeNull()
   })

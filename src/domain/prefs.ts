@@ -2,10 +2,15 @@ import { PACES, type Lang, type Pace } from './card'
 
 export const PREFS_KEY = 'whyTogether:prefs:v1'
 
+export const TEACHERS = ['female', 'male'] as const
+/** 선생님 목소리 */
+export type Teacher = (typeof TEACHERS)[number]
+
 export interface Prefs {
   pace: Pace
   motion: 'system' | 'reduce'
   lang: Lang
+  voice: Teacher
 }
 
 export interface Loaded {
@@ -19,6 +24,7 @@ export function defaults(language: string | undefined): Prefs {
     pace: 'short',
     motion: 'system',
     lang: (language ?? 'ko').toLowerCase().startsWith('ko') ? 'ko' : 'en',
+    voice: 'female',
   }
 }
 
@@ -38,11 +44,13 @@ export function parsePrefs(raw: string | null): Prefs | null {
   try {
     const v = JSON.parse(raw) as Record<string, unknown> | null
     if (!v || v.v !== 1) return null
-    const { pace, motion, lang } = v
+    // 목소리를 고르기 전에 저장한 값에는 voice가 없다.
+    const { pace, motion, lang, voice = 'female' } = v
     if (!PACES.includes(pace as Pace)) return null
     if (motion !== 'system' && motion !== 'reduce') return null
     if (lang !== 'ko' && lang !== 'en') return null
-    return { pace: pace as Pace, motion, lang }
+    if (!TEACHERS.includes(voice as Teacher)) return null
+    return { pace: pace as Pace, motion, lang, voice: voice as Teacher }
   } catch {
     return null
   }
@@ -72,7 +80,7 @@ export function savePrefs(prefs: Prefs, s: Store | null = store()): boolean {
       }
       if (typeof version === 'number' && version > 1) return false
     }
-    const value = JSON.stringify({ v: 1, pace: prefs.pace, motion: prefs.motion, lang: prefs.lang })
+    const value = JSON.stringify({ v: 1, pace: prefs.pace, motion: prefs.motion, lang: prefs.lang, voice: prefs.voice })
     s.setItem(PREFS_KEY, value)
     return s.getItem(PREFS_KEY) === value
   } catch {

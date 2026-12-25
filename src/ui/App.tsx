@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { KeyPool, parseKeys } from '../ai/gemini'
 import { KEY_STORAGE, forgetKey, loadKey, saveKey } from '../ai/keyStore'
+import { TeacherVoice } from '../ai/tts'
 import type { Topic } from '../content/topics'
-import { trimCard, type Lang, type Pace } from '../domain/card'
+import { trimCard, type Lang } from '../domain/card'
 import { START, transition, type TalkEvent } from '../domain/transition'
 import { PREFS_KEY, clearPrefs, defaults, loadPrefs, parsePrefs, savePrefs, type Prefs } from '../domain/prefs'
 import { MAX_QUERY, detectRisk, normalize, type Risk } from '../domain/safety'
@@ -24,6 +25,8 @@ export function App() {
   const [key, setKey] = useState(loadKey)
   const [keySaved, setKeySaved] = useState(key !== '')
   const pool = useMemo(() => new KeyPool(parseKeys(key)), [key])
+  const voice = useMemo(() => new TeacherVoice(parseKeys(key)), [key])
+  useEffect(() => () => voice.close(), [voice])
   const [keyForm, setKeyForm] = useState(0)
   const [sound, setSound] = useState(true)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -176,6 +179,8 @@ export function App() {
             question={view.question}
             spoken={view.spoken}
             pool={pool}
+            voice={voice}
+            teacher={prefs.voice}
             pace={prefs.pace}
             sound={sound}
             paused={settingsOpen}
@@ -214,7 +219,7 @@ export function App() {
         <Settings
           prefs={prefs}
           remembered={remembered}
-          onChange={(patch: { pace?: Pace; motion?: Prefs['motion'] }) => update(patch)}
+          onChange={(patch) => update(patch)}
           onRemember={(on) => (on ? update({}, true) : forget())}
           onClear={clearAll}
           onClose={() => setSettingsOpen(false)}

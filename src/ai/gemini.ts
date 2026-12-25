@@ -6,6 +6,8 @@
 export const MODEL = 'gemini-3.1-flash-lite'
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta'
 const RATE_LIMIT_COOLDOWN_MS = 60_000
+/** 하루 한도는 자정(태평양 시각)에 풀린다. 그때까지 계속 불러 보지 않고 한 시간에 한 번만 확인한다. */
+const DAILY_LIMIT_COOLDOWN_MS = 3_600_000
 const COOLDOWN_MS = { timeout: 10_000, server: 5_000, network: 5_000, empty: 2_000 } as const
 
 export type FailKind =
@@ -58,6 +60,11 @@ export class KeyPool {
     ]
   }
 
+  /** 지금 바로 쓸 수 있는 키만. 실패해도 다른 방법이 있을 때 쓴다. */
+  ready(): KeyState[] {
+    return this.candidates().filter((s) => s.cooldownUntil <= this.now())
+  }
+
   succeed(state: KeyState): void {
     state.cooldownUntil = 0
     this.current = state.index - 1
@@ -74,10 +81,10 @@ export class KeyPool {
   }
 }
 
-interface GeminiPayload {
-  error?: { status?: string; message?: string; details?: { reason?: string; retryDelay?: string }[] }
+export interface GeminiPayload {
+  error?: { code?: number; status?: string; message?: string; details?: { reason?: string; retryDelay?: string; violations?: { quotaId?: string }[] }[] }
   promptFeedback?: { blockReason?: string }
-  candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[]
+  candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean; inlineData?: { mimeType?: string; data?: string } }[] } }[]
 }
 
 export function classifyHttpError(status: number, payload: GeminiPayload): GeminiError {
@@ -85,6 +92,9 @@ export function classifyHttpError(status: number, payload: GeminiPayload): Gemin
   const details = error.details ?? []
   const text = `${error.status ?? ''} ${error.message ?? ''}`.toLowerCase()
   if (status === 429) {
+    if (details.some((d) => d.violations?.some((v) => v.quotaId?.includes('PerDay')))) {
+      return new GeminiError('rate_limit', DAILY_LIMIT_COOLDOWN_MS)
+    }
     const delay = details.map((d) => /^\s*([\d.]+)s\s*$/.exec(d.retryDelay ?? '')?.[1]).find(Boolean)
     return new GeminiError('rate_limit', delay ? Number(delay) * 1000 : 0)
   }
@@ -100,13 +110,19 @@ export function classifyHttpError(status: number, payload: GeminiPayload): Gemin
   return new GeminiError('bad_request')
 }
 
-export function extractText(payload: GeminiPayload): string {
-  if (payload.promptFeedback?.blockReason) throw new GeminiError('blocked')
-  const candidate = payload.candidates?.[0]
-  if (!candidate) throw new GeminiError('empty')
-  if (['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII'].includes(candidate.finishReason ?? '')) {
+export function checkBlocked(payload: GeminiPayload): void {
+  if (
+    payload.promptFeedback?.blockReason ||
+    ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII'].includes(payload.candidates?.[0]?.finishReason ?? '')
+  ) {
     throw new GeminiError('blocked')
   }
+}
+
+export function extractText(payload: GeminiPayload): string {
+  checkBlocked(payload)
+  const candidate = payload.candidates?.[0]
+  if (!candidate) throw new GeminiError('empty')
   const text = (candidate.content?.parts ?? [])
     .filter((p) => !p.thought)
     .map((p) => p.text ?? '')
@@ -125,6 +141,16 @@ export interface GenerateOptions {
   maxOutputTokens: number
 }
 
+/** 키는 헤더로만 보낸다. path는 `모델:메서드` */
+export function send(key: string, path: string, init: RequestInit): Promise<Response> {
+  return fetch(`${API_BASE}/models/${path}`, {
+    ...init,
+    headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+    referrerPolicy: 'no-referrer',
+    credentials: 'omit',
+  })
+}
+
 async function call(key: string, path: string, init: RequestInit, signal: AbortSignal, timeoutMs: number): Promise<GeminiPayload> {
   let response: Response
   let payload: GeminiPayload
@@ -139,13 +165,7 @@ async function call(key: string, path: string, init: RequestInit, signal: AbortS
   if (signal.aborted) cancel()
   signal.addEventListener('abort', cancel)
   try {
-    response = await fetch(`${API_BASE}/models/${MODEL}${path}`, {
-      ...init,
-      headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
-      signal: request.signal,
-      referrerPolicy: 'no-referrer',
-      credentials: 'omit',
-    })
+    response = await send(key, MODEL + path, { ...init, signal: request.signal })
     payload = (JSON.parse((await response.text()) || '{}') ?? {}) as GeminiPayload
   } catch {
     if (signal.aborted) throw new GeminiError('aborted')

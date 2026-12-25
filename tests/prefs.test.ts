@@ -10,7 +10,7 @@ function memory(initial?: string) {
     removeItem: (k: string) => void map.delete(k),
   }
 }
-const prefs = { pace: 'deep', motion: 'reduce', lang: 'en' } as const
+const prefs = { pace: 'deep', motion: 'reduce', lang: 'en', voice: 'male' } as const
 
 it('첫 언어는 브라우저 언어를 따른다', () => {
   expect(defaults('ko-KR').lang).toBe('ko')
@@ -21,17 +21,21 @@ it('첫 언어는 브라우저 언어를 따른다', () => {
 it('허용한 필드만 저장하고 그대로 읽는다', () => {
   const s = memory()
   expect(savePrefs({ ...prefs, name: '비밀' } as never, s)).toBe(true)
-  expect(s.map.get(PREFS_KEY)).toBe('{"v":1,"pace":"deep","motion":"reduce","lang":"en"}')
+  expect(s.map.get(PREFS_KEY)).toBe('{"v":1,"pace":"deep","motion":"reduce","lang":"en","voice":"male"}')
   expect(loadPrefs('ko', s)).toEqual({ prefs, remembered: true })
 })
 
-it.each(['{', 'null', '[]', '{"v":2,"pace":"short","motion":"system","lang":"ko"}', '{"v":1,"pace":"fast","motion":"system","lang":"ko"}'])(
+it.each(['{', 'null', '[]', '{"v":2,"pace":"short","motion":"system","lang":"ko"}', '{"v":1,"pace":"fast","motion":"system","lang":"ko"}', '{"v":1,"pace":"short","motion":"system","lang":"ko","voice":"robot"}'])(
   '손상되거나 모르는 값 %s은 무시한다',
   (raw) => {
     expect(parsePrefs(raw)).toBeNull()
     expect(loadPrefs('ko', memory(raw))).toEqual({ prefs: defaults('ko'), remembered: false })
   },
 )
+
+it('목소리를 고르기 전에 저장한 설정도 그대로 읽는다', () => {
+  expect(parsePrefs('{"v":1,"pace":"deep","motion":"reduce","lang":"en"}')).toEqual({ ...prefs, voice: 'female' })
+})
 
 it('더 새로운 버전의 값은 덮어쓰지 않는다', () => {
   const s = memory('{"v":2}')

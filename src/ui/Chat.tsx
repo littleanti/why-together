@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { GeminiError, type KeyPool } from '../ai/gemini'
 import { nextTurn } from '../ai/teacher'
+import type { TeacherVoice } from '../ai/tts'
 import type { Pace } from '../domain/card'
 import { allowedActions, intentOf, type Intent, type Turn } from '../domain/chat'
+import type { Teacher } from '../domain/prefs'
 import { MAX_QUERY, detectRisk, type Risk } from '../domain/safety'
 import { canListen } from '../voice/listen'
-import { canSpeak, speak } from '../voice/speak'
+import { speak, type SpokenBy } from '../voice/speak'
 import { Scene } from './art/scenes'
 import { useLang } from './lang'
 import { MicButton, useAway, useMic } from './Mic'
@@ -15,6 +17,8 @@ interface Props {
   /** 마이크로 물었으면 대답도 이어서 듣는다. */
   spoken: boolean
   pool: KeyPool
+  voice: TeacherVoice
+  teacher: Teacher
   pace: Pace
   sound: boolean
   /** 설정을 여는 동안에는 말하거나 듣지 않는다. */
@@ -33,7 +37,7 @@ function failureOf(e: unknown): Failure {
   return kind === 'auth' || kind === 'no_key' ? 'key' : kind === 'rate_limit' ? 'limited' : 'failed'
 }
 
-export function Chat({ question, spoken, pool, pace: chosenPace, sound, paused, onSound, onRisk, onStop, onHome, onKey }: Props) {
+export function Chat({ question, spoken, pool, voice, teacher, pace: chosenPace, sound, paused, onSound, onRisk, onStop, onHome, onKey }: Props) {
   const { lang, s, t } = useLang()
   /** 길이를 바꾸면 다음 이야기부터 적용한다. */
   const [pace] = useState(chosenPace)
@@ -45,6 +49,7 @@ export function Chat({ question, spoken, pool, pace: chosenPace, sound, paused, 
   const [text, setText] = useState('')
   const [handsFree, setHandsFree] = useState(spoken)
   const [speaking, setSpeaking] = useState(false)
+  const [spokenBy, setSpokenBy] = useState<SpokenBy>('teacher')
   const [replay, setReplay] = useState(0)
   const away = useAway(paused)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -103,8 +108,9 @@ export function Chat({ question, spoken, pool, pace: chosenPace, sound, paused, 
   // 새 말이 오면 소리로 읽고, 마이크로 이야기하던 중이면 이어서 듣는다.
   const line = turn ? t(turn.say) : ''
   const index = turns.length
-  const now = useRef({ handsFree, quiet: false })
-  useEffect(() => { now.current = { handsFree, quiet: pending !== null || failure !== null || away } })
+  // 목소리나 키를 바꾸면 읽던 말을 다시 읽지 않고 다음 말부터 쓴다.
+  const now = useRef({ handsFree, quiet: false, voice, teacher })
+  useEffect(() => { now.current = { handsFree, quiet: pending !== null || failure !== null || away, voice, teacher } })
   const afterSpeech = useCallback(() => {
     setSpeaking(false)
     if (asking && now.current.handsFree && !now.current.quiet && canListen()) listenNow()
@@ -117,7 +123,7 @@ export function Chat({ question, spoken, pool, pace: chosenPace, sound, paused, 
     window.scrollTo(0, 0)
     if (!sound) return afterSpeech()
     setSpeaking(true)
-    const quiet = speak(line, lang, afterSpeech)
+    const quiet = speak({ text: line, lang, teacher: now.current.teacher }, now.current.voice, setSpokenBy, afterSpeech)
     cancelSpeech.current = quiet
     return () => {
       quiet()
@@ -163,12 +169,12 @@ export function Chat({ question, spoken, pool, pace: chosenPace, sound, paused, 
           <p className="ai-notice">{s.aiNotice}</p>
           <div className="sound">
             <button type="button" className="line-btn" onClick={() => onSound(!sound)}>{sound ? s.soundOff : s.soundOn}</button>
-            {sound && line && !pending && !failure && canSpeak(lang) && (
+            {sound && line && !pending && !failure && (
               <button type="button" className="line-btn" onClick={() => setReplay(replay + 1)}>{s.replay}</button>
             )}
           </div>
         </div>
-        {sound && !canSpeak(lang) && <p className="help">{s.noVoice}</p>}
+        {sound && line && spokenBy !== 'teacher' && <p className="help">{spokenBy === 'device' ? s.deviceVoice : s.noVoice}</p>}
       </div>
 
       <div className="talk-main">

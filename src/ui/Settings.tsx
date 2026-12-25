@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { PACES, type Pace } from '../domain/card'
-import type { Prefs } from '../domain/prefs'
+import { PACES } from '../domain/card'
+import { TEACHERS, type Prefs, type Teacher } from '../domain/prefs'
 import { useLang } from './lang'
+
+type Patch = Partial<Pick<Prefs, 'pace' | 'motion' | 'voice'>>
 
 interface Props {
   prefs: Prefs
   remembered: boolean
-  onChange: (patch: { pace?: Pace; motion?: Prefs['motion'] }) => boolean
+  onChange: (patch: Patch) => boolean
   onRemember: (on: boolean) => boolean
   onClear: () => boolean
   onClose: () => void
@@ -26,8 +28,31 @@ export function Settings({ prefs, remembered, onChange, onRemember, onClear, onC
     if (!dialog.current!.open) dialog.current!.showModal()
   }, [])
 
-  const change = (patch: { pace?: Pace; motion?: Prefs['motion'] }) => {
+  const change = (patch: Patch) => {
     setNotice(onChange(patch) ? null : 'saveFailed')
+  }
+
+  // 미리 만든 소리라 키가 없어도 들을 수 있고, 키의 한도를 쓰지 않는다.
+  const sample = useRef<HTMLAudioElement | null>(null)
+  const [sampleFailed, setSampleFailed] = useState(false)
+  useEffect(() => {
+    const hush = () => {
+      sample.current?.pause()
+      sample.current = null
+    }
+    document.addEventListener('visibilitychange', hush)
+    return () => {
+      document.removeEventListener('visibilitychange', hush)
+      hush()
+    }
+  }, [])
+  const preview = (voice: Teacher) => {
+    sample.current?.pause()
+    const audio = new Audio(`${import.meta.env.BASE_URL}voices/${prefs.lang}-${voice}.mp3`)
+    sample.current = audio
+    setSampleFailed(false)
+    // 다른 목소리를 눌러 멈춘 것은 실패가 아니다.
+    audio.play().catch(() => { if (sample.current === audio) setSampleFailed(true) })
   }
 
   return (
@@ -38,6 +63,21 @@ export function Settings({ prefs, remembered, onChange, onRemember, onClear, onC
       </div>
 
       {children}
+
+      <fieldset>
+        <legend>{s.voiceTitle}</legend>
+        {TEACHERS.map((voice) => (
+          <div key={voice} className="voice">
+            <label className="check">
+              <input type="radio" name="voice" checked={prefs.voice === voice} onChange={() => change({ voice })} />
+              <b>{s.voices[voice]}</b>
+            </label>
+            <button type="button" className="line-btn" aria-label={s.previewOf(s.voices[voice])} onClick={() => preview(voice)}>{s.preview}</button>
+          </div>
+        ))}
+        <div role="status">{sampleFailed && <p className="warn">{s.previewFailed}</p>}</div>
+        <p className="help">{s.voiceHelp}</p>
+      </fieldset>
 
       <fieldset>
         <legend>{s.paceTitle}</legend>
@@ -78,7 +118,7 @@ export function Settings({ prefs, remembered, onChange, onRemember, onClear, onC
           <summary>{s.viewSaved}</summary>
           <p>
             {remembered
-              ? `${s.paces[prefs.pace]} · ${s.motions[prefs.motion]} · ${prefs.lang === 'ko' ? '한국어' : 'English'}`
+              ? `${s.voices[prefs.voice]} · ${s.paces[prefs.pace]} · ${s.motions[prefs.motion]} · ${prefs.lang === 'ko' ? '한국어' : 'English'}`
               : s.nothingSaved}
           </p>
         </details>
